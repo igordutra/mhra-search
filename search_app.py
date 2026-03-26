@@ -68,8 +68,11 @@ def get_history_from_db():
 st.set_page_config(page_title="MHRA Model Comparison", layout="wide")
 init_db()
 
-# Priority: Streamlit Secrets (Cloud) -> Environment Variable (Local)
-OPENROUTER_API_KEY = st.secrets.get("OPENROUTER_API_KEY", os.getenv("OPENROUTER_API_KEY", ""))
+# Safely load API key from Secrets (Cloud) or Environment (Local)
+try:
+    OPENROUTER_API_KEY = st.secrets.get("OPENROUTER_API_KEY", os.getenv("OPENROUTER_API_KEY", ""))
+except (FileNotFoundError, KeyError, Exception):
+    OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 
 embedding_func = embedding_functions.SentenceTransformerEmbeddingFunction(model_name="all-MiniLM-L6-v2")
 ensure_data_ingested(embedding_func)
