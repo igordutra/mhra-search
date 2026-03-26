@@ -1,0 +1,9 @@
+httpx
+html2text
+langchain-text-splitters
+pydantic
+asyncio
+streamlit
+chromadb
+sentence-transformers
+openai

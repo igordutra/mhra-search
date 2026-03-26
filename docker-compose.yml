@@ -1,0 +1,31 @@
+services:
+  extractor:
+    build: .
+    volumes:
+      - .:/app
+    environment:
+      - PYTHONUNBUFFERED=1
+    command: ["python", "extract_guidance.py"]
+
+  ingest:
+    build: .
+    volumes:
+      - .:/app
+    depends_on:
+      extractor:
+        condition: service_completed_successfully
+    command: ["python", "ingest_data.py"]
+
+  app:
+    build: .
+    ports:
+      - "8501:8501"
+    volumes:
+      - .:/app
+    environment:
+      - PYTHONUNBUFFERED=1
+      - OPENROUTER_API_KEY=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
+    depends_on:
+      ingest:
+        condition: service_completed_successfully
+    command: ["streamlit", "run", "search_app.py", "--server.port=8501", "--server.address=0.0.0.0"]
