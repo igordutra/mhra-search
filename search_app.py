@@ -26,7 +26,6 @@ def init_db():
     conn.commit()
     conn.close()
 
-# --- CHROMA AUTO-INGEST (For Cloud Deployment) ---
 def ensure_data_ingested(embedding_func):
     if not os.path.exists(CHROMA_PATH) and os.path.exists(DATA_PATH):
         with st.spinner("Initializing search index for the first time..."):
@@ -42,7 +41,6 @@ def ensure_data_ingested(embedding_func):
             documents = [c["text"] for c in chunks]
             metadatas = [c["metadata"] for c in chunks]
             
-            # Simple batching
             for i in range(0, len(ids), 100):
                 end = min(i + 100, len(ids))
                 collection.add(ids=ids[i:end], documents=documents[i:end], metadatas=metadatas[i:end])
@@ -68,7 +66,6 @@ def get_history_from_db():
 st.set_page_config(page_title="MHRA Model Comparison", layout="wide")
 init_db()
 
-# Safely load API key from Secrets (Cloud) or Environment (Local)
 try:
     OPENROUTER_API_KEY = st.secrets.get("OPENROUTER_API_KEY", os.getenv("OPENROUTER_API_KEY", ""))
 except (FileNotFoundError, KeyError, Exception):
@@ -84,13 +81,19 @@ def get_chroma_collection():
 
 async def call_model(model_id, query, context):
     if not OPENROUTER_API_KEY:
-        return f"Error: OPENROUTER_API_KEY not set in Secrets."
+        return "Error: OPENROUTER_API_KEY not set in Secrets."
     client = OpenAI(
         base_url="https://openrouter.ai/api/v1",
         api_key=OPENROUTER_API_KEY,
         default_headers={"HTTP-Referer": "http://localhost:8501", "X-Title": "MHRA Search App"}
     )
-    system_prompt = "You are an expert on UK clinical trials regulations. Cite sources."
+    # Stronger prompt for including clickable links
+    system_prompt = (
+        "You are an expert on UK clinical trials regulations. "
+        "Use the provided context to answer the user's question. "
+        "CRITICAL: For every piece of information you provide, you must cite your source using its Title and provide a clickable Markdown link (e.g., [Title](URL)) directly in your answer. "
+        "If the context doesn't contain the answer, say so clearly."
+    )
     full_prompt = f"Context:\n{context}\n\nQuestion: {query}"
     try:
         loop = asyncio.get_event_loop()
@@ -119,9 +122,9 @@ with st.sidebar:
 if "selected_history" in st.session_state:
     h_query, h_period, h_ans1, h_ans2, h_ts = st.session_state.selected_history
     st.info(f"Viewing history from {h_ts}")
-    col1, col2 = st.columns(2)
-    with col1: st.subheader("NVIDIA Nemotron"); st.write(h_ans1)
-    with col2: st.subheader("Step-3.5 Flash"); st.write(h_ans2)
+    tab_h1, tab_h2 = st.tabs(["NVIDIA Nemotron", "Step-3.5 Flash"])
+    with tab_h1: st.markdown(h_ans1)
+    with tab_h2: st.markdown(h_ans2)
     if st.button("Clear selection"):
         del st.session_state.selected_history
         st.rerun()
@@ -136,17 +139,19 @@ if query:
     elif period_filter == "From 28 April 2026": where = {"period": "after-april-2026"}
 
     results = collection.query(query_texts=[query], n_results=5, where=where)
-    context = "\n\n".join([f"Source: {m['title']}\n{d}" for d, m in zip(results['documents'][0], results['metadatas'][0])])
+    # Include both title and source_url in context for the model to use
+    context = "\n\n".join([f"Source Title: {m['title']}\nSource URL: {m['source_url']}\nContent: {d}" for d, m in zip(results['documents'][0], results['metadatas'][0])])
 
-    col1, col2 = st.columns(2)
-    with st.spinner("Comparing models..."):
+    with st.spinner("Generating and comparing answers..."):
         ans1, ans2 = asyncio.run(get_comparisons(query, context))
     save_to_db(query, period_filter, ans1, ans2)
-    with col1: st.subheader("NVIDIA Nemotron 120B"); st.write(ans1)
-    with col2: st.subheader("Step-3.5 Flash"); st.write(ans2)
+    
+    tab1, tab2 = st.tabs(["NVIDIA Nemotron 120B", "Step-3.5 Flash"])
+    with tab1: st.markdown(ans1)
+    with tab2: st.markdown(ans2)
 
     st.markdown("---")
-    st.subheader("References")
+    st.subheader("Reference Details")
     for d, m in zip(results['documents'][0], results['metadatas'][0]):
         with st.expander(m['title']):
             st.write(d)
