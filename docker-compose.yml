@@ -24,7 +24,7 @@ services:
       - .:/app
     environment:
       - PYTHONUNBUFFERED=1
-      - OPENROUTER_API_KEY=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
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
     depends_on:
       ingest:
         condition: service_completed_successfully
